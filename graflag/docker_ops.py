@@ -22,6 +22,7 @@ import requests
 import docker
 from docker.types import ServiceMode, RestartPolicy, Resources, Mount, EndpointSpec
 
+from .errors import GraFlagError
 from .utils import load_method_env
 from .ssh import remote_path
 
@@ -776,10 +777,42 @@ class DockerManager:
     # Service Operations (Docker SDK)
     # ========================================================================
 
+    def exclusive_cpu_reservation(self) -> int:
+        """The CPU reservation, in NanoCPUs, that keeps one exclusive run per node.
+
+        One NanoCPU more than half the largest active node: two such runs
+        never fit on one node, and one fits on any node with at least that
+        many CPUs. Swarm counts only reservations, so a service that reserves
+        nothing (an evaluation, a run without --exclusive) can still share
+        the node; a campaign that wants every run alone passes it for all.
+
+        Raises GraFlagError when the smallest active node has fewer CPUs than
+        that, since such a reservation would leave it unusable rather than
+        keep it to one run.
+        """
+        cpus = [n.attrs["Description"]["Resources"]["NanoCPUs"]
+                for n in self.client.nodes.list()
+                if n.attrs.get("Spec", {}).get("Availability", "active") == "active"]
+        if not cpus:
+            raise GraFlagError("--exclusive: the swarm has no active node")
+        want = max(cpus) // 2 + 1
+        if want > min(cpus):
+            raise GraFlagError(
+                f"--exclusive needs every node to have more than half the CPUs of "
+                f"the largest ({max(cpus) / 1e9:g}); the smallest has "
+                f"{min(cpus) / 1e9:g}. Drain it, or run without --exclusive.")
+        return want
+
     def create_service(self, exp_name: str, method_name: str, dataset: str,
                        tag: str = "latest", gpu_required: bool = True,
-                       method_params: dict = None) -> str:
-        """Create Docker service for experiment."""
+                       method_params: dict = None, exclusive: bool = False) -> str:
+        """Create Docker service for experiment.
+
+        Args:
+            exclusive: Also reserve more than half of a node's CPUs, so that no
+                other exclusive run is placed on the same node
+                (:meth:`exclusive_cpu_reservation`).
+        """
         method_params = method_params or {}
         # Read once, used twice: the image name depends on `IMAGE=` and the
         # service environment on the rest of the same file. Fetching it here
@@ -788,9 +821,13 @@ class DockerManager:
         registry_image = self._image_names(method_name, tag, method_env=method_env).registry
 
         # Save service config
+        # Computed before anything is written, so an unsatisfiable --exclusive
+        # fails without leaving a config behind for a service that never ran.
+        cpu_reservation = self.exclusive_cpu_reservation() if exclusive else None
+
         self._save_service_config(exp_name, method_name, dataset, tag, gpu_required,
                                   method_params, registry_image,
-                                  method_env=method_env)
+                                  method_env=method_env, exclusive=exclusive)
 
         # Build environment variables
         env_vars = self._build_service_env(
@@ -805,24 +842,28 @@ class DockerManager:
             type='bind'
         )
 
-        # GPU resources
+        # GPU and CPU reservations
         resources = None
+        generic = None
         if gpu_required:
-            resources = Resources(
-                generic_resources=[{
-                    'DiscreteResourceSpec': {
-                        'Kind': 'NVIDIA-GPU',
-                        # Must be >= 1. A value of 0 reserves nothing and adds no
-                        # placement constraint, so a "GPU-enabled" service could be
-                        # scheduled onto a CPU-only node and several jobs could land
-                        # on one GPU.
-                        'Value': 1
-                    }
-                }]
-            )
+            generic = [{
+                'DiscreteResourceSpec': {
+                    'Kind': 'NVIDIA-GPU',
+                    # Must be >= 1. A value of 0 reserves nothing and adds no
+                    # placement constraint, so a "GPU-enabled" service could be
+                    # scheduled onto a CPU-only node and several jobs could land
+                    # on one GPU.
+                    'Value': 1
+                }
+            }]
             logger.info(f"[INFO] Creating GPU-enabled service {exp_name}...")
         else:
             logger.info(f"[RUN] Creating service {exp_name}...")
+        if gpu_required or exclusive:
+            resources = Resources(cpu_reservation=cpu_reservation, generic_resources=generic)
+        if exclusive:
+            logger.info(f"[INFO] Exclusive: reserving {cpu_reservation / 1e9:.2f} CPUs, "
+                        "one such run per node")
 
         # Create service
         service = self.client.services.create(
@@ -1260,7 +1301,8 @@ class DockerManager:
 
     def _save_service_config(self, exp_name, method_name, dataset, tag,
                              gpu_required, method_params, registry_image,
-                             method_env: Optional[Dict[str, str]] = None):
+                             method_env: Optional[Dict[str, str]] = None,
+                             exclusive: bool = False):
         """Save service configuration to JSON.
 
         Args:
@@ -1288,6 +1330,7 @@ class DockerManager:
             "dataset": dataset,
             "tag": tag,
             "gpu_required": gpu_required,
+            "exclusive": exclusive,
             "registry_image": registry_image,
             "manager_ip": self.config.manager_ip,
             "timestamp": datetime.now(timezone.utc).isoformat(),

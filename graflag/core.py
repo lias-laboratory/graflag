@@ -179,7 +179,7 @@ class GraFlag:
         self, method_name: str, dataset: str, tag: str = "latest",
         build: bool = False, gpu: bool = True, method_params: dict = None,
         exp_name: str = None, keep_service: bool = False,
-        force_rm: bool = False, follow: bool = True
+        force_rm: bool = False, follow: bool = True, exclusive: bool = False
     ) -> str:
         """Run experiment.
 
@@ -197,6 +197,10 @@ class GraFlag:
                 when you want `docker service ps` to inspect the task.
             force_rm: With ``build``, remove the build's intermediate
                 containers even when it fails (``docker build --force-rm``).
+            exclusive: Reserve more than half of a node's CPUs, so that no
+                other exclusive run shares the node. A campaign that passes it
+                for every run gets one run per node, CPU runs included,
+                without reserving a GPU a CPU method does not use.
 
         Returns:
             Experiment name.
@@ -257,7 +261,8 @@ class GraFlag:
         # no runner starts, and the experiment would otherwise read as
         # "building" (after a build) or "unknown" forever.
         try:
-            self.docker.create_service(exp_name, method_name, dataset, tag, gpu, method_params)
+            self.docker.create_service(exp_name, method_name, dataset, tag, gpu, method_params,
+                                       exclusive=exclusive)
         except Exception as e:
             if build:
                 self._write_build_log(exp_dir, build_log)

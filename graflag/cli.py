@@ -46,6 +46,7 @@ Examples:
   graflag clear --images                           # Only images and registry repos
   graflag clear --apply --local-copies             # Also drop the manager's copies of pushed images
   graflag run -m taddy -d uci --keep-service       # Keep the service after the run
+  graflag run -m midas -d anograph_iscx --no-gpu --exclusive   # Alone on its node, no GPU
   graflag run -m taddy -d uci --build --force-rm   # A failed build leaves no container
   graflag copy -s ./data --dest datasets -r        # Copy to remote (-d is --dataset)
   graflag copy --from-remote -s experiments/exp --dest ./local # Copy from remote
@@ -147,6 +148,10 @@ Examples:
                         help="Reserve a GPU (the default; with --from-config, the recorded choice)")
     parser.add_argument("--no-gpu", action="store_false", dest="gpu", default=None,
                         help="Run without a GPU")
+    parser.add_argument("--exclusive", action="store_true", default=None,
+                        help="Reserve more than half of a node's CPUs: one exclusive run per node")
+    parser.add_argument("--no-exclusive", action="store_false", dest="exclusive", default=None,
+                        help="With --from-config, do not reserve CPUs even if the recorded run did")
     parser.add_argument("--params", "-p", nargs='+', metavar="KEY=VALUE", help="Method parameters")
     parser.add_argument(
         "--from-config", metavar="CONFIG_FILE",
@@ -221,9 +226,10 @@ Examples:
             _print_status(gf.status())
 
         elif args.command == "run":
-            method, dataset, tag, gpu, method_params = _parse_run_args(args, parser)
+            method, dataset, tag, gpu, method_params, exclusive = _parse_run_args(args, parser)
             gf.run(method, dataset, tag, args.build, gpu, method_params,
-                   keep_service=args.keep_service, force_rm=args.force_rm)
+                   keep_service=args.keep_service, force_rm=args.force_rm,
+                   exclusive=exclusive)
 
         elif args.command == "status":
             _print_status(gf.status())
@@ -337,7 +343,8 @@ def _parse_run_args(args, parser):
 
     method = args.method
     dataset = args.dataset
-    tag, gpu = args.tag, args.gpu        # None when the command line leaves them out
+    # None when the command line leaves them out
+    tag, gpu, exclusive = args.tag, args.gpu, getattr(args, "exclusive", None)
     method_params = {}
 
     if args.from_config:
@@ -362,6 +369,8 @@ def _parse_run_args(args, parser):
             tag = config.get('tag')
         if gpu is None:
             gpu = config.get('gpu_required')
+        if exclusive is None:
+            exclusive = config.get('exclusive')
 
         env_contents = config.get('env_contents', {})
         for key, value in env_contents.items():
@@ -387,7 +396,8 @@ def _parse_run_args(args, parser):
     if not method or not dataset:
         parser.error("run requires --method and --dataset (or --from-config)")
 
-    return method, dataset, tag or "latest", True if gpu is None else gpu, method_params
+    return (method, dataset, tag or "latest", True if gpu is None else gpu, method_params,
+            bool(exclusive))
 
 
 def _print_status(cluster_info):

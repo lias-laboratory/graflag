@@ -34,8 +34,9 @@ import json
 import sys
 
 # Mirrors graflag_evaluator.preprocessing.SENTINELS. The evaluator drops these
-# before computing anything, so a count taken without dropping them would not
-# be the count the AUC was computed over.
+# before computing anything where the result declares them (results.json
+# "markers"), so a count taken without that rule would not be the count the
+# AUC was computed over.
 SENTINEL_UNKNOWN = -1.0
 SENTINEL_INACTIVE = -2.0
 
@@ -73,10 +74,32 @@ def _is_finite(x):
         and x == x and x not in (float("inf"), float("-inf"))
 
 
-def _summarise_pairs(scores, truth):
-    """Count what the evaluator would have kept, and describe it."""
+def _declared(markers):
+    """The reserved values a results.json declares, as the evaluator reads them
+    (graflag_evaluator.preprocessing.declared_markers): a list of -1 and/or -2,
+    or nothing. Returns (values, problem); problem is None when it is valid."""
+    if markers in (None, []):
+        return (), None
+    if not isinstance(markers, (list, tuple)):
+        return (), "'markers' must be a list, got %r" % (markers,)
+    values = []
+    for v in markers:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) \
+                or float(v) not in (SENTINEL_UNKNOWN, SENTINEL_INACTIVE):
+            return (), "'markers' may hold only -1 and -2, got %r" % (v,)
+        values.append(float(v))
+    return tuple(sorted(set(values))), None
+
+
+def _summarise_pairs(scores, truth, markers=None):
+    """Count what the evaluator would have kept, and describe it.
+
+    A score equal to -1 or -2 is dropped only where the result declares that
+    marker; otherwise it is counted as a score (kept_marker_values).
+    """
     scores = _flatten(scores)
     truth = _flatten(truth)
+    declared, problem = _declared(markers)
     report = {
         "n_scores": len(scores),
         "n_truth": len(truth),
@@ -84,6 +107,9 @@ def _summarise_pairs(scores, truth):
         "dropped_unknown": 0,
         "dropped_inactive": 0,
         "dropped_non_finite": 0,
+        "kept_marker_values": 0,
+        "markers": list(declared),
+        "markers_problem": problem,
         "n_positive": 0,
         "distinct_scores": 0,
         "score_min": None,
@@ -98,12 +124,11 @@ def _summarise_pairs(scores, truth):
         if not _is_finite(s):
             report["dropped_non_finite"] += 1
             continue
-        if s == SENTINEL_UNKNOWN:
-            report["dropped_unknown"] += 1
-            continue
-        if s == SENTINEL_INACTIVE:
-            report["dropped_inactive"] += 1
-            continue
+        if s == SENTINEL_UNKNOWN or s == SENTINEL_INACTIVE:
+            if s in declared:
+                report["dropped_unknown" if s == SENTINEL_UNKNOWN else "dropped_inactive"] += 1
+                continue
+            report["kept_marker_values"] += 1
         report["kept"] += 1
         if t:
             report["n_positive"] += 1
@@ -217,7 +242,8 @@ def _probe(exp_dir):
     out["scored_split"] = _find_key(summary, "scored_split")
     out["declared_samples"] = _find_key(summary, "scored_samples")
     out.update(_summarise_pairs(results.get("scores") or [],
-                                results.get("ground_truth") or []))
+                                results.get("ground_truth") or [],
+                                results.get("markers")))
     batch_size = _find_key(summary, "auc_batch_size")
     if isinstance(batch_size, int) and not isinstance(batch_size, bool):
         out["auc_batch_size"] = batch_size
@@ -251,7 +277,7 @@ def _find_key(node, wanted):
     return None
 
 
-REMOTE_HELPERS = (_flatten, _is_finite, _summarise_pairs, _rank_auc,
+REMOTE_HELPERS = (_flatten, _is_finite, _declared, _summarise_pairs, _rank_auc,
                   _batch_mean_auc, _collect_aucs, _find_key, _probe)
 
 # Read once, at import. inspect.getsource() reads this file as it is on disk
@@ -311,11 +337,16 @@ def check(probe):
         add("ERROR", "no scores were published")
         return out
 
+    if probe.get("markers_problem"):
+        add("ERROR", f"results.json declares invalid markers: {probe['markers_problem']}; "
+                     "the evaluator refuses it")
+        return out
+
     kept = probe.get("kept", 0)
     dropped = n_scores - kept
     if kept == 0:
         add("ERROR", f"the evaluator keeps none of the {n_scores} scores "
-                     "(all sentinel or non-finite)")
+                     "(all declared markers or non-finite)")
         return out
     if dropped:
         level = "WARN" if kept * 2 >= n_scores else "ERROR"
@@ -324,6 +355,9 @@ def check(probe):
                    f"{probe.get('dropped_inactive', 0)} inactive, "
                    f"{probe.get('dropped_non_finite', 0)} non-finite); "
                    f"the AUC is over {kept}")
+    if probe.get("kept_marker_values"):
+        add("OK", f"{probe['kept_marker_values']} scores equal -1 or -2 and are scored "
+                  "as scores: the result declares no such marker")
 
     positives = probe.get("n_positive", 0)
     if positives == 0 or positives == kept:

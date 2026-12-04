@@ -244,6 +244,14 @@ This document defines the standardized result types used in GraFlag for graph an
 - `-1`: Unknown/unassigned
 - `-2`: Inactive/unseen at this time step (temporal/streaming types only)
 
+These are markers only where the result declares them, in a top-level
+`markers` list written by `save_scores(..., markers=[-1, -2])` (either value
+alone is fine). Without the declaration a score of `-1` or `-2` is an ordinary
+score and is evaluated like any other. The evaluator used to drop both values
+from every result; no method writes markers, so what it dropped were real
+scores (HUGE-GAD on Reddit, CoLA on Books). A `markers` value other than a list
+of `-1` and `-2` stops the evaluation.
+
 ## Writing Results with ResultWriter
 
 Methods should use `ResultWriter` from `graflag_runner` to produce `results.json`:
@@ -319,11 +327,13 @@ method passes to `writer.add_resource_metrics()` are kept beside them as
 whatever the result type (a ragged 2D array, with snapshots of different sizes,
 is flattened row by row). Before computing anything it leaves out:
 
-- scores equal to `-1` (unknown) or `-2` (inactive);
+- scores equal to `-1` (unknown) or `-2` (inactive), where the result declares
+  that marker in `markers` (see Special Score Values);
 - scores that are not finite (NaN or infinite).
 
 How many samples were left out, and for which reason, is reported under
-`metrics.filtering` in `evaluation.json`; the dashboard shows the total. Metrics
+`metrics.filtering` in `evaluation.json`, with `kept_marker_values` counting
+scores equal to `-1` or `-2` that were scored because nothing declared them; the dashboard shows the total. Metrics
 and plots are computed from the same filtered pairs, so the AUC in a plot legend
 is the one in `evaluation.json`.
 
@@ -371,14 +381,14 @@ MetricCalculator.register_metric("EDGE_STREAM_ANOMALY_SCORES", hits_at_100)
 The function returns a `Dict[str, float]`. It receives `scores` and
 `ground_truth` as NumPy arrays holding what `results.json` holds -- nested for
 the temporal types, with any `-1`/`-2` sentinels still in -- plus keyword
-arguments it may ignore. To measure on the same samples as the built-in metrics,
+arguments it may ignore, among them `markers`, the values the result declares. To measure on the same samples as the built-in metrics,
 filter them the same way:
 
 ```python
 from graflag_evaluator.preprocessing import prepare_pairs
 
-def hits_at_100(scores, ground_truth, **kw):
-    scores, ground_truth, _ = prepare_pairs(scores, ground_truth)
+def hits_at_100(scores, ground_truth, markers=(), **kw):
+    scores, ground_truth, _ = prepare_pairs(scores, ground_truth, markers)
     top = scores.argsort()[-100:]
     return {"hits@100": float(ground_truth[top].mean())}
 ```

@@ -376,13 +376,16 @@ def build_server(factory: Callable[[], Any], guard_stdout: bool = False) -> Fast
         build: bool = False,
         gpu: bool = True,
         tag: str = "latest",
+        exclusive: bool = False,
     ) -> dict:
         """Start running `method` on `dataset` and return the experiment name at
         once; the run continues in the background. `params` overrides the
         method's parameters (see method_details), e.g. {"EPOCHS": 5}. `build`
         rebuilds the image first, which takes minutes -- needed only after the
-        method changed. `gpu=False` runs without reserving a GPU. Follow it with
-        wait_for_experiment."""
+        method changed. `gpu=False` runs without reserving a GPU. `exclusive`
+        reserves more than half of a node's CPUs, so no other exclusive run
+        shares the node (for timings that must not depend on a neighbour).
+        Follow it with wait_for_experiment."""
         _name(method, "method")
         _name(dataset, "dataset")
         _name(tag, "tag")
@@ -399,7 +402,7 @@ def build_server(factory: Callable[[], Any], guard_stdout: bool = False) -> Fast
         experiment = GraFlag.make_experiment_name(method, dataset)
         state.jobs.start(experiment, "run", lambda: gf.run(
             method, dataset, tag, build, gpu, cleaned,
-            exp_name=experiment, follow=False))
+            exp_name=experiment, follow=False, exclusive=exclusive))
         return {
             "experiment": experiment,
             "state": "started",

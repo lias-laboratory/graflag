@@ -101,6 +101,35 @@ class TheSampleHasToBeUsable(unittest.TestCase):
                             for m in levels(findings, "WARN")))
 
 
+class MarkersOnlyWhereDeclared(unittest.TestCase):
+    """The probe drops -1/-2 only where results.json declares them, as the
+    evaluator does; it used to drop them from every result, so HUGE-GAD's real
+    scores of -1 on Reddit were left out of the count the AUC was checked on."""
+
+    def test_undeclared_values_are_counted_as_scores(self):
+        r = checks._summarise_pairs([0.9, 0.5, -1.0, -2.0], [1, 0, 1, 0])
+        self.assertEqual(r["kept"], 4)
+        self.assertEqual(r["kept_marker_values"], 2)
+        self.assertEqual(r["dropped_unknown"] + r["dropped_inactive"], 0)
+
+    def test_a_declared_marker_is_dropped_and_the_other_kept(self):
+        r = checks._summarise_pairs([0.9, 0.5, -1.0, -2.0], [1, 0, 1, 0], [-1])
+        self.assertEqual(r["kept"], 3)
+        self.assertEqual(r["dropped_unknown"], 1)
+        self.assertEqual(r["kept_marker_values"], 1)
+
+    def test_kept_marker_values_are_reported_not_warned(self):
+        findings = checks.check(probe(kept_marker_values=2))
+        self.assertEqual(levels(findings, "ERROR") + levels(findings, "WARN"), [])
+        self.assertTrue(any("declares no such marker" in m for m in levels(findings, "OK")))
+
+    def test_an_invalid_declaration_is_an_error(self):
+        r = checks._summarise_pairs([0.9, 0.1], [1, 0], [0])
+        self.assertIsNotNone(r["markers_problem"])
+        findings = checks.check(probe(markers_problem=r["markers_problem"]))
+        self.assertTrue(any("invalid markers" in m for m in levels(findings, "ERROR")))
+
+
 class ThePublishedScoresAreTheMeasuredOnes(unittest.TestCase):
     """The cross-check: a method's own AUC against the evaluator's.
 
@@ -249,6 +278,7 @@ class TheRemoteProbeIsSelfContained(unittest.TestCase):
                 "result_type": "EDGE_STREAM_ANOMALY_SCORES",
                 "scores": [0.1, 0.9, -1.0],
                 "ground_truth": [0, 1, 1],
+                "markers": [-1],
                 "metadata": {"summary": {"training_info": {"test_auc": 1.0},
                                          "dataset_info": {"scored_split": "test",
                                                           "scored_samples": 3}}},

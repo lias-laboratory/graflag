@@ -139,6 +139,49 @@ first -- without ``eval/evaluation.json`` there is nothing to compare against.
 This is the last gate of :doc:`method integration <AGENT_SKILL>`. The skill's
 ``scripts/verify_run.py`` is the same check under its old name.
 
+.. _cli-sweep:
+
+sweep
+~~~~~
+
+Run a matrix of experiments end to end -- run, evaluate, verify -- and append
+one JSON line per finished job to a records file::
+
+    graflag sweep --matrix sweep.json --out runs.jsonl [--workers N] [--timeout-s S]
+    graflag sweep --matrix sweep.json --out runs.jsonl --resume [--since STAMP]
+
+The matrix names methods, datasets and seeds, with defaults for every job and
+overrides per method::
+
+    {"methods": ["taddy", "strgnn", "dynwalk"],
+     "datasets": ["snap_uci_inj10", "snap_btc_alpha_inj10"],
+     "seeds": [0, 1, 2, 3, 4], "gpu": true, "build": true, "timeout_s": 14400,
+     "label": "track", "method_options": {"dynwalk": {"gpu": false, "exclusive": true}}}
+
+A list of jobs (``{"method", "dataset", "params", "gpu", ...}``) works as well.
+The rules are the ones GraFlag's own benchmark campaigns ran under:
+
+- every method and dataset must exist on the share, or nothing starts;
+- a pair outside the method's ``SUPPORTED_DATASETS`` is recorded as skipped;
+- ``timeout_s`` (or ``--timeout-s``) counts *running* time: a run waiting for a
+  GPU is not charged for the wait, and one over its limit is stopped and
+  recorded as timed out;
+- a pair's first seed runs first, and if it runs out of time, GPU memory or
+  host memory, the pair's other seeds are recorded as skipped;
+- with ``"build": true`` each image is built once, by its first job; the
+  image's other jobs start as soon as that run's service exists;
+- ``--resume`` continues an interrupted sweep: jobs the records file already
+  holds are skipped, and runs the interrupted sweep left on the cluster are
+  adopted instead of launched again (``--since`` gives the earliest experiment
+  stamp when the records hold none yet). Without ``--resume`` a records file
+  that already holds rows is refused;
+- while ``RECORDS.drain`` exists, workers take no new job, for a restart that
+  leaves nothing behind.
+
+A failed job is recorded with its error and the sweep goes on. Each record
+holds the run's status, run and evaluation times, ``verify``'s counts and
+findings, and for a failed run whether it ran out of GPU or host memory.
+
 list
 ~~~~
 

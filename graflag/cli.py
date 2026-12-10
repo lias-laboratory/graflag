@@ -38,6 +38,8 @@ Examples:
   graflag stop -e exp__dummy__cora__20250924_161245 # Stop experiment
   graflag evaluate -e exp__generaldyg__btc_alpha__20251211_120000 # Evaluate
   graflag verify -e exp__generaldyg__btc_alpha__20251211_120000   # Check the result holds up
+  graflag sweep --matrix sweep.json --out runs.jsonl --workers 3 --timeout-s 14400
+  graflag sweep --matrix sweep.json --out runs.jsonl --resume   # Continue an interrupted sweep
   graflag cleanup                                  # Remove finished services
   graflag cleanup --dry-run                        # Show what would be removed
   graflag clear                                    # Report orphaned storage and images
@@ -64,7 +66,7 @@ Examples:
     parser.add_argument(
         "command",
         choices=["setup", "run", "status", "list", "copy", "logs", "stop", "evaluate",
-                 "verify", "cleanup", "clear", "sync", "gui", "mcp", "devcluster"],
+                 "verify", "sweep", "cleanup", "clear", "sync", "gui", "mcp", "devcluster"],
         help="Command to execute",
     )
     parser.add_argument(
@@ -157,6 +159,20 @@ Examples:
         "--from-config", metavar="CONFIG_FILE",
         help="Load method/dataset/params from a config file",
     )
+    parser.add_argument("--matrix", metavar="FILE",
+                        help="For sweep: a JSON matrix of methods x datasets x seeds, or a job list")
+    parser.add_argument("--out", metavar="RECORDS",
+                        help="For sweep: the JSON-lines file each finished job is appended to")
+    parser.add_argument("--workers", type=int, default=1,
+                        help="For sweep: runs launched at once (default 1)")
+    parser.add_argument("--timeout-s", type=float, default=0,
+                        help="For sweep: stop a run after this long running, queue time excluded "
+                             "(0: no limit; a job's timeout_s overrides it)")
+    parser.add_argument("--resume", action="store_true",
+                        help="For sweep: skip jobs --out already records and adopt their runs still "
+                             "on the cluster")
+    parser.add_argument("--since", metavar="STAMP",
+                        help="For sweep --resume: adopt runs named at or after this YYYYmmdd_HHMMSS")
     parser.add_argument("--lib", action="store_true", help="Sync as a shared library")
     parser.add_argument("--path", default=None, help="Local path for sync command")
     # GUI args
@@ -284,6 +300,17 @@ Examples:
             if report.failed:
                 sys.exit(1)
 
+        elif args.command == "sweep":
+            if not args.matrix or not args.out:
+                parser.error("sweep requires --matrix FILE and --out RECORDS")
+            from .sweep import Sweep, expand
+            config = args.config
+            sweep = Sweep(lambda: GraFlag(config_file=config, interactive=False),
+                          expand(json.loads(Path(args.matrix).read_text())), args.out,
+                          workers=args.workers, timeout_s=args.timeout_s, resume=args.resume,
+                          since=args.since, progress=_print_sweep_event)
+            _print_sweep_summary(sweep.run())
+
         elif args.command == "clear":
             # Neither scope flag means both; naming one narrows the sweep.
             both = not (args.share or args.images)
@@ -321,6 +348,38 @@ Examples:
 # ============================================================================
 # Output Formatting
 # ============================================================================
+
+def _print_sweep_event(event, **f):
+    """One line per sweep event, as it happens (graflag.sweep calls this from its workers)."""
+    import time
+    t = time.strftime("%H:%M:%S")
+    job = f.get("job") or f.get("row") or {}
+    what = f"{job.get('method')} on {job.get('dataset')}"
+    seed = (job.get("params") or {}).get("SEED")
+    what += f" seed {seed}" if seed is not None else ""
+    if event == "start":
+        print(f"[INFO] {t} worker {f['worker']}: {what}{' (build)' if f.get('build') else ''}", flush=True)
+    elif event == "skip":
+        print(f"[INFO] {t} skip {what}: {f['reason']}", flush=True)
+    elif event == "resume":
+        print(f"[INFO] resume: {f['recorded']} job(s) already recorded, adopting {f['adopted']} "
+              f"run(s) already on the cluster", flush=True)
+    elif event == "drain":
+        print(f"[INFO] {t} worker {f['worker']}: {f['path']} exists; taking no new job", flush=True)
+    elif event == "done":
+        row = f["row"]
+        v = row.get("verify") or {}
+        ok = row.get("status") == "completed" and v.get("failed") == 0
+        detail = (f"verify {v.get('failed')} failed, {v.get('warned')} warned" if v
+                  else (row.get("run_error") or row.get("verify_error") or "")[:200])
+        print(f"[{'OK' if ok else 'WARN'}] {t} {row.get('experiment')}: {row.get('status')}; {detail}",
+              flush=True)
+
+
+def _print_sweep_summary(s):
+    print(f"[OK] sweep finished: {s.run} run(s), {s.completed} completed and {s.failed} not, "
+          f"{s.skipped} skipped, {s.already_recorded} recorded before this sweep; records in {s.records}")
+
 
 def _print_verification(report):
     """Print `graflag verify` findings, one per line, then the tally."""

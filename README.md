@@ -97,6 +97,7 @@ and exits 1 when they do not.
 | `graflag stop -e EXP [--rm]` | Stop an experiment |
 | `graflag evaluate -e EXP` | Evaluate experiment results |
 | `graflag verify -e EXP [--json]` | Check the published result holds up (exit 1 on failure) |
+| `graflag sweep --matrix F --out R [--workers N] [--resume]` | Run a matrix of methods x datasets x seeds: run, evaluate, verify, one record per job |
 | `graflag cleanup [--dry-run]` | Remove Swarm services for finished experiments |
 | `graflag copy -s SRC --dest DST [-r]` | Copy files to/from remote |
 | `graflag sync [--lib] [--path PATH]` | Sync method or library |

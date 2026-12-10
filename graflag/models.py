@@ -200,3 +200,25 @@ class VerificationReport:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class SweepSummary:
+    """What one `graflag sweep` did (see graflag.sweep); each job's outcome is in `records`."""
+    records: str
+    #: Jobs in the sweep file, after expanding the matrix.
+    jobs: int = 0
+    #: Jobs the records file already held an outcome for (resume).
+    already_recorded: int = 0
+    #: Runs this sweep launched or adopted, and how they ended: "failed" counts
+    #: every run that did not complete, a time limit's stop included.
+    run: int = 0
+    completed: int = 0
+    failed: int = 0
+    #: Jobs recorded as skipped: outside SUPPORTED_DATASETS, or after their first
+    #: seed ran out of time or memory.
+    skipped: int = 0
+    adopted: int = 0
+
+    def to_dict(self) -> dict:
+        return asdict(self)

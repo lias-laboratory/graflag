@@ -148,6 +148,9 @@ def _child_options() -> dict:
     return {}
 
 
+#: The Docker API on the manager itself, for MANAGER_LOCAL.
+LOCAL_DOCKER_SOCKET = "unix:///var/run/docker.sock"
+
 #: Swarm task states after which a restart_policy=none task never runs again.
 TERMINAL_TASK_STATES = ('complete', 'failed', 'shutdown', 'rejected', 'orphaned')
 
@@ -231,6 +234,22 @@ class DockerManager:
         Callers hold self._lock.
         """
         self.close()
+
+        if self.ssh.local:
+            # This machine is the manager: its own socket, no tunnel to keep
+            # alive. A failed ping is raised, not retried -- there is no
+            # forward still coming up to wait for.
+            client = docker.DockerClient(base_url=LOCAL_DOCKER_SOCKET, timeout=30)
+            try:
+                client.ping()
+            except Exception as exc:
+                client.close()
+                raise RuntimeError(
+                    f"MANAGER_LOCAL is set but the Docker API at "
+                    f"{LOCAL_DOCKER_SOCKET} did not respond: {exc}") from exc
+            self._client = client
+            logger.debug("Docker client connected to the local socket")
+            return
 
         # Find free local port
         with socket.socket() as s:
@@ -1033,8 +1052,9 @@ class DockerManager:
     def follow_service_logs(self, service_name: str, on_line=None):
         """Follow service logs in real-time until the task finishes.
 
-        Uses SSH + Docker CLI subprocess because the Docker SDK's
-        follow mode does not stream reliably for swarm services.
+        Uses the Docker CLI in a subprocess (over SSH, or directly with
+        MANAGER_LOCAL) because the Docker SDK's follow mode does not stream
+        reliably for swarm services.
 
         Args:
             on_line: Optional callback receiving each streamed log line. When
@@ -1053,24 +1073,30 @@ class DockerManager:
         logger.info("[INFO] Following service logs (press Ctrl+C to stop)...")
 
         # Build SSH command for log following
-        ssh_args = ['ssh']
-        if self.ssh.ssh_key:
-            ssh_args.extend(['-i', str(Path(self.ssh.ssh_key).expanduser())])
-        ssh_args.extend(['-p', str(self.ssh.ssh_port)])
-        ssh_args.extend(self.ssh._option_args())
-        ssh_args.extend([
-            # -tt forces a TTY, which is what makes the *remote* command die
-            # with the connection. Without it sshd sends no SIGHUP, so killing
-            # the local ssh client leaves `docker service logs -f` running on
-            # the manager forever: 158 of them were alive there, the oldest 22
-            # hours old, every one following a service that no longer existed.
-            # _die_with_parent only ever covered the local half of that.
-            #
-            # The cost is CRLF on the stream, stripped in _pump below.
-            '-tt',
-            self.ssh.destination,
-            f'docker service logs -f {shlex.quote(service_name)}',
-        ])
+        if self.ssh.local:
+            # On the manager itself the follower is docker, run directly: no
+            # shell in between that could outlive a terminate(), and no TTY
+            # needed to make it die with this process (_die_with_parent does).
+            ssh_args = ['docker', 'service', 'logs', '-f', service_name]
+        else:
+            ssh_args = ['ssh']
+            if self.ssh.ssh_key:
+                ssh_args.extend(['-i', str(Path(self.ssh.ssh_key).expanduser())])
+            ssh_args.extend(['-p', str(self.ssh.ssh_port)])
+            ssh_args.extend(self.ssh._option_args())
+            ssh_args.extend([
+                # -tt forces a TTY, which is what makes the *remote* command die
+                # with the connection. Without it sshd sends no SIGHUP, so killing
+                # the local ssh client leaves `docker service logs -f` running on
+                # the manager forever: 158 of them were alive there, the oldest 22
+                # hours old, every one following a service that no longer existed.
+                # _die_with_parent only ever covered the local half of that.
+                #
+                # The cost is CRLF on the stream, stripped in _pump below.
+                '-tt',
+                self.ssh.destination,
+                f'docker service logs -f {shlex.quote(service_name)}',
+            ])
 
         # When the caller wants the stream captured, read it here and forward
         # it. Previously this inherited stdout, so --tee wrote a file holding

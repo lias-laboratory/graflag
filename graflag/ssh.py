@@ -1,5 +1,7 @@
 """SSH operations for GraFlag."""
 
+import os
+import pwd
 import shlex
 import shutil
 import subprocess
@@ -47,6 +49,17 @@ SSH_FAILED = 255
 NON_INTERACTIVE_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 
 
+def login_shell() -> str:
+    """The shell sshd would hand a command to: this account's login shell.
+
+    ssh runs ``command`` as ``<login shell> -c command`` on the manager, so a
+    local manager runs it the same way rather than through ``/bin/sh``,
+    which on Ubuntu is dash and would read the same string differently.
+    """
+    shell = pwd.getpwuid(os.getuid()).pw_shell
+    return shell if shell and os.path.isfile(shell) else "/bin/sh"
+
+
 def require_rsync() -> None:
     """Raise a usable error when there is no local rsync.
 
@@ -66,7 +79,7 @@ class SSHManager:
 
     def __init__(self, manager_ip: str, ssh_port: str = "22", ssh_key: str = None,
                  batch_mode: bool = False, user: str = "root",
-                 proxy_jump: str = None):
+                 proxy_jump: str = None, local: bool = False):
         """Initialize SSH manager.
 
         Args:
@@ -79,6 +92,10 @@ class SSHManager:
             proxy_jump: A jump host for every connection (``SSH_PROXY_JUMP``,
                 ssh's ``-o ProxyJump=``), for a manager that is only
                 reachable through a bastion.
+            local: This machine is the manager (``MANAGER_LOCAL``). Commands
+                run through the local login shell and copies are local
+                rsyncs; nothing starts ssh, so a client running on the
+                manager needs no key authorised for itself.
         """
         self.manager_ip = manager_ip
         self.ssh_port = ssh_port
@@ -86,6 +103,7 @@ class SSHManager:
         self.batch_mode = batch_mode
         self.user = user or "root"
         self.proxy_jump = proxy_jump or None
+        self.local = bool(local)
 
     @property
     def destination(self) -> str:
@@ -126,8 +144,12 @@ class SSHManager:
         interpolate (see :func:`remote_path`), because the *remote* shell does
         parse the string.
         """
-        ssh_args = self._ssh_args() + [command]
-        logger.debug(f"Executing SSH command: {command}")
+        if self.local:
+            # The same single argv element, to the shell sshd would have used.
+            ssh_args = [login_shell(), "-c", command]
+        else:
+            ssh_args = self._ssh_args() + [command]
+        logger.debug(f"Executing {'local' if self.local else 'SSH'} command: {command}")
 
         # stdin is /dev/null because ssh forwards whatever it can read from its
         # own stdin to the remote command, and reads eagerly. Nothing here
@@ -144,7 +166,7 @@ class SSHManager:
         # Returned as an ordinary failure, it read as an answer: `graflag list
         # methods` printed "No methods found" for a manager it never reached,
         # and path_exists() turned an outage into "Method not found".
-        if result.returncode == SSH_FAILED:
+        if result.returncode == SSH_FAILED and not self.local:
             detail = (result.stderr or "").strip() if capture_output else ""
             raise ManagerUnreachable(
                 f"Cannot reach the manager as {self.destination}"
@@ -235,6 +257,32 @@ class SSHManager:
             # Copy from local to remote
             return self._copy_to_remote(source_paths, dest_path, recursive)
     
+    def _rsync_transport(self) -> List[str]:
+        """rsync's ``-e`` for a remote manager; nothing for a local one."""
+        if self.local:
+            return []
+        ssh_opts = self._option_args()
+        if self.ssh_key:
+            key_path = Path(self.ssh_key).expanduser()
+            if str(key_path).endswith('.pub'):
+                key_path = key_path.with_suffix('')
+            ssh_opts.extend(["-i", str(key_path)])
+        ssh_opts.extend(["-p", self.ssh_port])
+        return ["-e", "ssh " + shlex.join(ssh_opts)]
+
+    def _rsync_target(self, path: str) -> str:
+        """A path on the manager as rsync names it.
+
+        Locally that is the path itself. rsync reads a ``host:`` prefix as a
+        remote shell target, so a local path keeps none -- and a local path
+        that itself contains a colon before any slash would be read as one,
+        which ``./`` in front prevents.
+        """
+        if not self.local:
+            return f"{self.destination}:{path}"
+        head = path.split("/", 1)[0]
+        return f"./{path}" if ":" in head else path
+
     def _copy_to_remote(self, local_paths, remote_dest: str, recursive: bool = False) -> str:
         """Copy files/directories from local to remote via rsync."""
         # Validate all local paths exist
@@ -257,19 +305,7 @@ class SSHManager:
         # -r skips directories *silently* and still exits 0, so honouring the
         # flag would turn a harmless no-op into a copy that quietly does
         # nothing. The CLI help documents recursion as automatic instead.
-        rsync_parts = ["rsync", "-avz", "--progress", "--force"]
-        
-        # SSH options
-        ssh_opts = self._option_args()
-        if self.ssh_key:
-            key_path = Path(self.ssh_key).expanduser()
-            if str(key_path).endswith('.pub'):
-                key_path = key_path.with_suffix('')
-            ssh_opts.extend(["-i", str(key_path)])
-        
-        ssh_opts.extend(["-p", self.ssh_port])
-        
-        rsync_parts.extend(["-e", "ssh " + shlex.join(ssh_opts)])
+        rsync_parts = ["rsync", "-avz", "--progress", "--force"] + self._rsync_transport()
         
         # Add all source paths. rsync's trailing slash is load-bearing:
         # "src/" copies the *contents* of src into dest, "src" copies src
@@ -282,7 +318,7 @@ class SSHManager:
             rsync_parts.append(str(local_path_obj) + trailing)
         
         # Add destination
-        rsync_parts.append(f"{self.destination}:{remote_dest}")
+        rsync_parts.append(self._rsync_target(remote_dest))
         
         logger.debug(f"Executing rsync command: {' '.join(rsync_parts)}")
         
@@ -305,23 +341,11 @@ class SSHManager:
         logger.info(f"[INFO] Copying {len(remote_paths)} item(s) from {self.manager_ip} to {local_dest}")
         
         # Build rsync command
-        rsync_parts = ["rsync", "-avz", "--progress", "--force"]
-        
-        # SSH options
-        ssh_opts = self._option_args()
-        if self.ssh_key:
-            key_path = Path(self.ssh_key).expanduser()
-            if str(key_path).endswith('.pub'):
-                key_path = key_path.with_suffix('')
-            ssh_opts.extend(["-i", str(key_path)])
-        
-        ssh_opts.extend(["-p", self.ssh_port])
-        
-        rsync_parts.extend(["-e", "ssh " + shlex.join(ssh_opts)])
+        rsync_parts = ["rsync", "-avz", "--progress", "--force"] + self._rsync_transport()
         
         # Add all source paths (remote)
         for remote_path in remote_paths:
-            rsync_parts.append(f"{self.destination}:{remote_path}")
+            rsync_parts.append(self._rsync_target(remote_path))
         
         # Add destination (local)
         rsync_parts.append(str(local_dest_obj))

@@ -204,6 +204,7 @@ All dataclasses implement `to_dict()` for JSON serialization.
 | `ssh_key`          | `SSH_KEY`     | `~/.ssh/id_ed25519`  | Path to SSH private key              |
 | `ssh_user`         | `SSH_USER`    | `root`               | Account on the manager; every ssh and rsync target is `SSHManager.destination` |
 | `ssh_proxy_jump`   | `SSH_PROXY_JUMP` | (none)            | Jump host for every connection (`-o ProxyJump=`) |
+| `manager_local`    | `MANAGER_LOCAL` | false             | This machine is the manager: commands run through the local login shell, copies are local rsyncs, the SDK uses `unix:///var/run/docker.sock`, logs are followed with `docker` directly; no ssh is started |
 | `remote_shared_dir`| `SHARED_DIR`  | `/shared`            | Path to shared storage on remote     |
 | `nfs_port`         | `NFS_PORT`    | `2049`               | NFS port for mounting                |
 | `hosts_file`       | `HOSTS_FILE`  | `hosts.yml`          | Path to hosts.yml with worker IPs    |

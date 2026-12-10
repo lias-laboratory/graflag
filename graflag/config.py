@@ -182,6 +182,22 @@ class GraflagConfig:
         return self.get("SSH_PROXY_JUMP") or None
 
     @property
+    def manager_local(self) -> bool:
+        """``MANAGER_LOCAL``: this machine is the manager, so nothing goes over ssh.
+
+        Unset, empty or false means a remote manager. A value that is neither
+        true nor false is an error rather than a guess: read as false it would
+        try ssh to the machine it runs on, read as true it would run cluster
+        commands on a client that has no cluster.
+        """
+        raw = (self.get("MANAGER_LOCAL") or "").strip().lower()
+        if raw in ("", "0", "false", "no", "off"):
+            return False
+        if raw in ("1", "true", "yes", "on"):
+            return True
+        raise ValueError(f"MANAGER_LOCAL must be true or false, got {self.get('MANAGER_LOCAL')!r}")
+
+    @property
     def nfs_port(self) -> str:
         return self.get("NFS_PORT", "2049")
 

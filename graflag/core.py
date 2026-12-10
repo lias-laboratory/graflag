@@ -52,6 +52,7 @@ class GraFlag:
         """
         try:
             self.config = GraflagConfig(config_file)
+            local = self.config.manager_local
         except ValueError as e:
             raise GraFlagError(str(e))
 
@@ -62,6 +63,7 @@ class GraFlag:
             batch_mode=not interactive,
             user=self.config.ssh_user,
             proxy_jump=self.config.ssh_proxy_jump,
+            local=local,
         )
         self.docker = DockerManager(self.ssh, self.config, hosts_file=self.config.hosts_file)
 

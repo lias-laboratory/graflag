@@ -65,6 +65,7 @@ SHARED_DIR=/shared
 HOSTS_FILE=hosts.yml
 # SSH_USER=root                 # account on the manager
 # SSH_PROXY_JUMP=user@bastion   # when the manager is only reachable through one
+# MANAGER_LOCAL=true            # when graflag runs on the manager itself
 ```
 
 ### 3. Run an experiment

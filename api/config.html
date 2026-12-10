@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>graflag.config &mdash; GraFlag 1.3.0 documentation</title>
+  <title>graflag.config &mdash; GraFlag 1.4.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=1f29e9d3"></script>
+      <script src="../_static/documentation_options.js?v=9172181d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -78,6 +78,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.ssh_key"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.ssh_key</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.ssh_user"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.ssh_user</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.ssh_proxy_jump"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.ssh_proxy_jump</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.manager_local"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.manager_local</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.nfs_port"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.nfs_port</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.hosts_file"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.hosts_file</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#graflag.config.GraflagConfig.graflag_libs"><code class="docutils literal notranslate"><span class="pre">GraflagConfig.graflag_libs</span></code></a></li>
@@ -178,6 +179,21 @@ to break the loop.</p>
 <dt class="sig sig-object py" id="graflag.config.GraflagConfig.ssh_proxy_jump">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">ssh_proxy_jump</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#graflag.config.GraflagConfig.ssh_proxy_jump" title="Link to this definition"></a></dt>
 <dd><p>A jump host for every connection (<code class="docutils literal notranslate"><span class="pre">SSH_PROXY_JUMP</span></code>), or None.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="graflag.config.GraflagConfig.manager_local">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">manager_local</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><a class="headerlink" href="#graflag.config.GraflagConfig.manager_local" title="Link to this definition"></a></dt>
+<dd><p>this machine is the manager, so nothing goes over ssh.</p>
+<p>Unset, empty or false means a remote manager. A value that is neither
+true nor false is an error rather than a guess: read as false it would
+try ssh to the machine it runs on, read as true it would run cluster
+commands on a client that has no cluster.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">MANAGER_LOCAL</span></code></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py property">

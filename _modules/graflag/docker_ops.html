@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>graflag.docker_ops &mdash; GraFlag 1.3.0 documentation</title>
+  <title>graflag.docker_ops &mdash; GraFlag 1.4.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=1f29e9d3"></script>
+      <script src="../../_static/documentation_options.js?v=9172181d"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -121,6 +121,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">docker</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">docker.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ServiceMode</span><span class="p">,</span> <span class="n">RestartPolicy</span><span class="p">,</span> <span class="n">Resources</span><span class="p">,</span> <span class="n">Mount</span><span class="p">,</span> <span class="n">EndpointSpec</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">GraFlagError</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_method_env</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.ssh</span><span class="w"> </span><span class="kn">import</span> <span class="n">remote_path</span>
 
@@ -258,6 +259,9 @@
     <span class="k">return</span> <span class="p">{}</span>
 
 
+<span class="c1">#: The Docker API on the manager itself, for MANAGER_LOCAL.</span>
+<span class="n">LOCAL_DOCKER_SOCKET</span> <span class="o">=</span> <span class="s2">&quot;unix:///var/run/docker.sock&quot;</span>
+
 <span class="c1">#: Swarm task states after which a restart_policy=none task never runs again.</span>
 <span class="n">TERMINAL_TASK_STATES</span> <span class="o">=</span> <span class="p">(</span><span class="s1">&#39;complete&#39;</span><span class="p">,</span> <span class="s1">&#39;failed&#39;</span><span class="p">,</span> <span class="s1">&#39;shutdown&#39;</span><span class="p">,</span> <span class="s1">&#39;rejected&#39;</span><span class="p">,</span> <span class="s1">&#39;orphaned&#39;</span><span class="p">)</span>
 
@@ -343,6 +347,22 @@
 <span class="sd">        Callers hold self._lock.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
+            <span class="c1"># This machine is the manager: its own socket, no tunnel to keep</span>
+            <span class="c1"># alive. A failed ping is raised, not retried -- there is no</span>
+            <span class="c1"># forward still coming up to wait for.</span>
+            <span class="n">client</span> <span class="o">=</span> <span class="n">docker</span><span class="o">.</span><span class="n">DockerClient</span><span class="p">(</span><span class="n">base_url</span><span class="o">=</span><span class="n">LOCAL_DOCKER_SOCKET</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">client</span><span class="o">.</span><span class="n">ping</span><span class="p">()</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="n">client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+                <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;MANAGER_LOCAL is set but the Docker API at &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">LOCAL_DOCKER_SOCKET</span><span class="si">}</span><span class="s2"> did not respond: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="o">=</span> <span class="n">client</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Docker client connected to the local socket&quot;</span><span class="p">)</span>
+            <span class="k">return</span>
 
         <span class="c1"># Find free local port</span>
         <span class="k">with</span> <span class="n">socket</span><span class="o">.</span><span class="n">socket</span><span class="p">()</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
@@ -913,12 +933,47 @@
     <span class="c1"># Service Operations (Docker SDK)</span>
     <span class="c1"># ========================================================================</span>
 
+<div class="viewcode-block" id="DockerManager.exclusive_cpu_reservation">
+<a class="viewcode-back" href="../../api/docker_ops.html#graflag.docker_ops.DockerManager.exclusive_cpu_reservation">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">exclusive_cpu_reservation</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The CPU reservation, in NanoCPUs, that keeps one exclusive run per node.</span>
+
+<span class="sd">        One NanoCPU more than half the largest active node: two such runs</span>
+<span class="sd">        never fit on one node, and one fits on any node with at least that</span>
+<span class="sd">        many CPUs. Swarm counts only reservations, so a service that reserves</span>
+<span class="sd">        nothing (an evaluation, a run without --exclusive) can still share</span>
+<span class="sd">        the node; a campaign that wants every run alone passes it for all.</span>
+
+<span class="sd">        Raises GraFlagError when the smallest active node has fewer CPUs than</span>
+<span class="sd">        that, since such a reservation would leave it unusable rather than</span>
+<span class="sd">        keep it to one run.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">cpus</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">&quot;Description&quot;</span><span class="p">][</span><span class="s2">&quot;Resources&quot;</span><span class="p">][</span><span class="s2">&quot;NanoCPUs&quot;</span><span class="p">]</span>
+                <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">nodes</span><span class="o">.</span><span class="n">list</span><span class="p">()</span>
+                <span class="k">if</span> <span class="n">n</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;Spec&quot;</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;Availability&quot;</span><span class="p">,</span> <span class="s2">&quot;active&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="s2">&quot;active&quot;</span><span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">cpus</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">GraFlagError</span><span class="p">(</span><span class="s2">&quot;--exclusive: the swarm has no active node&quot;</span><span class="p">)</span>
+        <span class="n">want</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">cpus</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="k">if</span> <span class="n">want</span> <span class="o">&gt;</span> <span class="nb">min</span><span class="p">(</span><span class="n">cpus</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">GraFlagError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;--exclusive needs every node to have more than half the CPUs of &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the largest (</span><span class="si">{</span><span class="nb">max</span><span class="p">(</span><span class="n">cpus</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">); the smallest has &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">min</span><span class="p">(</span><span class="n">cpus</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">. Drain it, or run without --exclusive.&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">want</span></div>
+
+
 <div class="viewcode-block" id="DockerManager.create_service">
 <a class="viewcode-back" href="../../api/docker_ops.html#graflag.docker_ops.DockerManager.create_service">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">create_service</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">exp_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">method_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dataset</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
                        <span class="n">tag</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;latest&quot;</span><span class="p">,</span> <span class="n">gpu_required</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-                       <span class="n">method_params</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Create Docker service for experiment.&quot;&quot;&quot;</span>
+                       <span class="n">method_params</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">exclusive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Create Docker service for experiment.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            exclusive: Also reserve more than half of a node&#39;s CPUs, so that no</span>
+<span class="sd">                other exclusive run is placed on the same node</span>
+<span class="sd">                (:meth:`exclusive_cpu_reservation`).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">method_params</span> <span class="o">=</span> <span class="n">method_params</span> <span class="ow">or</span> <span class="p">{}</span>
         <span class="c1"># Read once, used twice: the image name depends on `IMAGE=` and the</span>
         <span class="c1"># service environment on the rest of the same file. Fetching it here</span>
@@ -927,9 +982,13 @@
         <span class="n">registry_image</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_image_names</span><span class="p">(</span><span class="n">method_name</span><span class="p">,</span> <span class="n">tag</span><span class="p">,</span> <span class="n">method_env</span><span class="o">=</span><span class="n">method_env</span><span class="p">)</span><span class="o">.</span><span class="n">registry</span>
 
         <span class="c1"># Save service config</span>
+        <span class="c1"># Computed before anything is written, so an unsatisfiable --exclusive</span>
+        <span class="c1"># fails without leaving a config behind for a service that never ran.</span>
+        <span class="n">cpu_reservation</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">exclusive_cpu_reservation</span><span class="p">()</span> <span class="k">if</span> <span class="n">exclusive</span> <span class="k">else</span> <span class="kc">None</span>
+
         <span class="bp">self</span><span class="o">.</span><span class="n">_save_service_config</span><span class="p">(</span><span class="n">exp_name</span><span class="p">,</span> <span class="n">method_name</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">tag</span><span class="p">,</span> <span class="n">gpu_required</span><span class="p">,</span>
                                   <span class="n">method_params</span><span class="p">,</span> <span class="n">registry_image</span><span class="p">,</span>
-                                  <span class="n">method_env</span><span class="o">=</span><span class="n">method_env</span><span class="p">)</span>
+                                  <span class="n">method_env</span><span class="o">=</span><span class="n">method_env</span><span class="p">,</span> <span class="n">exclusive</span><span class="o">=</span><span class="n">exclusive</span><span class="p">)</span>
 
         <span class="c1"># Build environment variables</span>
         <span class="n">env_vars</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_service_env</span><span class="p">(</span>
@@ -944,24 +1003,28 @@
             <span class="nb">type</span><span class="o">=</span><span class="s1">&#39;bind&#39;</span>
         <span class="p">)</span>
 
-        <span class="c1"># GPU resources</span>
+        <span class="c1"># GPU and CPU reservations</span>
         <span class="n">resources</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">generic</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">gpu_required</span><span class="p">:</span>
-            <span class="n">resources</span> <span class="o">=</span> <span class="n">Resources</span><span class="p">(</span>
-                <span class="n">generic_resources</span><span class="o">=</span><span class="p">[{</span>
-                    <span class="s1">&#39;DiscreteResourceSpec&#39;</span><span class="p">:</span> <span class="p">{</span>
-                        <span class="s1">&#39;Kind&#39;</span><span class="p">:</span> <span class="s1">&#39;NVIDIA-GPU&#39;</span><span class="p">,</span>
-                        <span class="c1"># Must be &gt;= 1. A value of 0 reserves nothing and adds no</span>
-                        <span class="c1"># placement constraint, so a &quot;GPU-enabled&quot; service could be</span>
-                        <span class="c1"># scheduled onto a CPU-only node and several jobs could land</span>
-                        <span class="c1"># on one GPU.</span>
-                        <span class="s1">&#39;Value&#39;</span><span class="p">:</span> <span class="mi">1</span>
-                    <span class="p">}</span>
-                <span class="p">}]</span>
-            <span class="p">)</span>
+            <span class="n">generic</span> <span class="o">=</span> <span class="p">[{</span>
+                <span class="s1">&#39;DiscreteResourceSpec&#39;</span><span class="p">:</span> <span class="p">{</span>
+                    <span class="s1">&#39;Kind&#39;</span><span class="p">:</span> <span class="s1">&#39;NVIDIA-GPU&#39;</span><span class="p">,</span>
+                    <span class="c1"># Must be &gt;= 1. A value of 0 reserves nothing and adds no</span>
+                    <span class="c1"># placement constraint, so a &quot;GPU-enabled&quot; service could be</span>
+                    <span class="c1"># scheduled onto a CPU-only node and several jobs could land</span>
+                    <span class="c1"># on one GPU.</span>
+                    <span class="s1">&#39;Value&#39;</span><span class="p">:</span> <span class="mi">1</span>
+                <span class="p">}</span>
+            <span class="p">}]</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[INFO] Creating GPU-enabled service </span><span class="si">{</span><span class="n">exp_name</span><span class="si">}</span><span class="s2">...&quot;</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[RUN] Creating service </span><span class="si">{</span><span class="n">exp_name</span><span class="si">}</span><span class="s2">...&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">gpu_required</span> <span class="ow">or</span> <span class="n">exclusive</span><span class="p">:</span>
+            <span class="n">resources</span> <span class="o">=</span> <span class="n">Resources</span><span class="p">(</span><span class="n">cpu_reservation</span><span class="o">=</span><span class="n">cpu_reservation</span><span class="p">,</span> <span class="n">generic_resources</span><span class="o">=</span><span class="n">generic</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">exclusive</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[INFO] Exclusive: reserving </span><span class="si">{</span><span class="n">cpu_reservation</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> CPUs, &quot;</span>
+                        <span class="s2">&quot;one such run per node&quot;</span><span class="p">)</span>
 
         <span class="c1"># Create service</span>
         <span class="n">service</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">services</span><span class="o">.</span><span class="n">create</span><span class="p">(</span>
@@ -1155,8 +1218,9 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">follow_service_logs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">service_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">on_line</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Follow service logs in real-time until the task finishes.</span>
 
-<span class="sd">        Uses SSH + Docker CLI subprocess because the Docker SDK&#39;s</span>
-<span class="sd">        follow mode does not stream reliably for swarm services.</span>
+<span class="sd">        Uses the Docker CLI in a subprocess (over SSH, or directly with</span>
+<span class="sd">        MANAGER_LOCAL) because the Docker SDK&#39;s follow mode does not stream</span>
+<span class="sd">        reliably for swarm services.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            on_line: Optional callback receiving each streamed log line. When</span>
@@ -1175,24 +1239,30 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">&quot;[INFO] Following service logs (press Ctrl+C to stop)...&quot;</span><span class="p">)</span>
 
         <span class="c1"># Build SSH command for log following</span>
-        <span class="n">ssh_args</span> <span class="o">=</span> <span class="p">[</span><span class="s1">&#39;ssh&#39;</span><span class="p">]</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">:</span>
-            <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s1">&#39;-i&#39;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">)</span><span class="o">.</span><span class="n">expanduser</span><span class="p">())])</span>
-        <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s1">&#39;-p&#39;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_port</span><span class="p">)])</span>
-        <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">_option_args</span><span class="p">())</span>
-        <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span>
-            <span class="c1"># -tt forces a TTY, which is what makes the *remote* command die</span>
-            <span class="c1"># with the connection. Without it sshd sends no SIGHUP, so killing</span>
-            <span class="c1"># the local ssh client leaves `docker service logs -f` running on</span>
-            <span class="c1"># the manager forever: 158 of them were alive there, the oldest 22</span>
-            <span class="c1"># hours old, every one following a service that no longer existed.</span>
-            <span class="c1"># _die_with_parent only ever covered the local half of that.</span>
-            <span class="c1">#</span>
-            <span class="c1"># The cost is CRLF on the stream, stripped in _pump below.</span>
-            <span class="s1">&#39;-tt&#39;</span><span class="p">,</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">destination</span><span class="p">,</span>
-            <span class="sa">f</span><span class="s1">&#39;docker service logs -f </span><span class="si">{</span><span class="n">shlex</span><span class="o">.</span><span class="n">quote</span><span class="p">(</span><span class="n">service_name</span><span class="p">)</span><span class="si">}</span><span class="s1">&#39;</span><span class="p">,</span>
-        <span class="p">])</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
+            <span class="c1"># On the manager itself the follower is docker, run directly: no</span>
+            <span class="c1"># shell in between that could outlive a terminate(), and no TTY</span>
+            <span class="c1"># needed to make it die with this process (_die_with_parent does).</span>
+            <span class="n">ssh_args</span> <span class="o">=</span> <span class="p">[</span><span class="s1">&#39;docker&#39;</span><span class="p">,</span> <span class="s1">&#39;service&#39;</span><span class="p">,</span> <span class="s1">&#39;logs&#39;</span><span class="p">,</span> <span class="s1">&#39;-f&#39;</span><span class="p">,</span> <span class="n">service_name</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">ssh_args</span> <span class="o">=</span> <span class="p">[</span><span class="s1">&#39;ssh&#39;</span><span class="p">]</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">:</span>
+                <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s1">&#39;-i&#39;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">)</span><span class="o">.</span><span class="n">expanduser</span><span class="p">())])</span>
+            <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s1">&#39;-p&#39;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">ssh_port</span><span class="p">)])</span>
+            <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">_option_args</span><span class="p">())</span>
+            <span class="n">ssh_args</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span>
+                <span class="c1"># -tt forces a TTY, which is what makes the *remote* command die</span>
+                <span class="c1"># with the connection. Without it sshd sends no SIGHUP, so killing</span>
+                <span class="c1"># the local ssh client leaves `docker service logs -f` running on</span>
+                <span class="c1"># the manager forever: 158 of them were alive there, the oldest 22</span>
+                <span class="c1"># hours old, every one following a service that no longer existed.</span>
+                <span class="c1"># _die_with_parent only ever covered the local half of that.</span>
+                <span class="c1">#</span>
+                <span class="c1"># The cost is CRLF on the stream, stripped in _pump below.</span>
+                <span class="s1">&#39;-tt&#39;</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">ssh</span><span class="o">.</span><span class="n">destination</span><span class="p">,</span>
+                <span class="sa">f</span><span class="s1">&#39;docker service logs -f </span><span class="si">{</span><span class="n">shlex</span><span class="o">.</span><span class="n">quote</span><span class="p">(</span><span class="n">service_name</span><span class="p">)</span><span class="si">}</span><span class="s1">&#39;</span><span class="p">,</span>
+            <span class="p">])</span>
 
         <span class="c1"># When the caller wants the stream captured, read it here and forward</span>
         <span class="c1"># it. Previously this inherited stdout, so --tee wrote a file holding</span>
@@ -1439,7 +1509,8 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_save_service_config</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">exp_name</span><span class="p">,</span> <span class="n">method_name</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">tag</span><span class="p">,</span>
                              <span class="n">gpu_required</span><span class="p">,</span> <span class="n">method_params</span><span class="p">,</span> <span class="n">registry_image</span><span class="p">,</span>
-                             <span class="n">method_env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+                             <span class="n">method_env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+                             <span class="n">exclusive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Save service configuration to JSON.</span>
 
 <span class="sd">        Args:</span>
@@ -1467,6 +1538,7 @@
             <span class="s2">&quot;dataset&quot;</span><span class="p">:</span> <span class="n">dataset</span><span class="p">,</span>
             <span class="s2">&quot;tag&quot;</span><span class="p">:</span> <span class="n">tag</span><span class="p">,</span>
             <span class="s2">&quot;gpu_required&quot;</span><span class="p">:</span> <span class="n">gpu_required</span><span class="p">,</span>
+            <span class="s2">&quot;exclusive&quot;</span><span class="p">:</span> <span class="n">exclusive</span><span class="p">,</span>
             <span class="s2">&quot;registry_image&quot;</span><span class="p">:</span> <span class="n">registry_image</span><span class="p">,</span>
             <span class="s2">&quot;manager_ip&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">manager_ip</span><span class="p">,</span>
             <span class="s2">&quot;timestamp&quot;</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span>

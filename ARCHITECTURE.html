@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GraFlag Architecture &mdash; GraFlag 1.3.0 documentation</title>
+  <title>GraFlag Architecture &mdash; GraFlag 1.4.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=1f29e9d3"></script>
+      <script src="_static/documentation_options.js?v=9172181d"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -335,6 +335,7 @@
 <li><p><code class="docutils literal notranslate"><span class="pre">--build</span></code>: Build (or rebuild) the Docker image before deploying; <code class="docutils literal notranslate"><span class="pre">--force-rm</span></code> also removes the build’s containers when it fails.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--params</span> <span class="pre">KEY=VALUE</span></code>: Override method parameters at runtime.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--no-gpu</span></code>: Deploy without a GPU reservation, set the method’s <code class="docutils literal notranslate"><span class="pre">_GPU</span></code> to <code class="docutils literal notranslate"><span class="pre">-1</span></code> (CPU), and hide the node’s GPU from the container (<code class="docutils literal notranslate"><span class="pre">NVIDIA_VISIBLE_DEVICES=void</span></code>). Without that, the default NVIDIA runtime exposed the GPU Swarm had reserved for another task, so a CPU run could use it and its <code class="docutils literal notranslate"><span class="pre">peak_gpu_mb</span></code> measured the other task.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--exclusive</span></code>: Also reserve one NanoCPU more than half of the largest active node (<code class="docutils literal notranslate"><span class="pre">DockerManager.exclusive_cpu_reservation()</span></code>), so two exclusive runs never fit on one node. Swarm schedules on reservations only, so a run without it can still share the node; a campaign that wants every run alone passes it for all. Refused when the smallest active node could not hold one, and recorded as <code class="docutils literal notranslate"><span class="pre">exclusive</span></code> in <code class="docutils literal notranslate"><span class="pre">service_config.json</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--keep-service</span></code>: Leave the finished service in place instead of removing it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--from-config</span> <span class="pre">CONFIG_FILE</span></code>: Replay an experiment from a saved <code class="docutils literal notranslate"><span class="pre">service_config.json</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--tag</span> <span class="pre">TAG</span></code>: Image tag (default <code class="docutils literal notranslate"><span class="pre">latest</span></code>).</p></li>
@@ -451,22 +452,27 @@
 <td><p>(none)</p></td>
 <td><p>Jump host for every connection (<code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">ProxyJump=</span></code>)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">remote_shared_dir</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">manager_local</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">MANAGER_LOCAL</span></code></p></td>
+<td><p>false</p></td>
+<td><p>This machine is the manager: commands run through the local login shell, copies are local rsyncs, the SDK uses <code class="docutils literal notranslate"><span class="pre">unix:///var/run/docker.sock</span></code>, logs are followed with <code class="docutils literal notranslate"><span class="pre">docker</span></code> directly; no ssh is started</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">remote_shared_dir</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">SHARED_DIR</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">/shared</span></code></p></td>
 <td><p>Path to shared storage on remote</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">nfs_port</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">nfs_port</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">NFS_PORT</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">2049</span></code></p></td>
 <td><p>NFS port for mounting</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">hosts_file</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hosts_file</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">HOSTS_FILE</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">hosts.yml</span></code></p></td>
 <td><p>Path to hosts.yml with worker IPs</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">graflag_libs</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graflag_libs</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">GRAFLAG_LIBS</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">local</span></code></p></td>
 <td><p>Where method images get <code class="docutils literal notranslate"><span class="pre">graflag_runner</span></code>/<code class="docutils literal notranslate"><span class="pre">graflag_bond</span></code>: <code class="docutils literal notranslate"><span class="pre">local</span></code> (the share’s <code class="docutils literal notranslate"><span class="pre">libs/</span></code>) or <code class="docutils literal notranslate"><span class="pre">pypi</span></code> (the release)</p></td>

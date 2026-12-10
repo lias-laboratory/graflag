@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Graph Anomaly Detection Result Types &mdash; GraFlag 1.3.0 documentation</title>
+  <title>Graph Anomaly Detection Result Types &mdash; GraFlag 1.4.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=1f29e9d3"></script>
+      <script src="_static/documentation_options.js?v=9172181d"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -407,6 +407,13 @@
 <li><p><code class="docutils literal notranslate"><span class="pre">-1</span></code>: Unknown/unassigned</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">-2</span></code>: Inactive/unseen at this time step (temporal/streaming types only)</p></li>
 </ul>
+<p>These are markers only where the result declares them, in a top-level
+<code class="docutils literal notranslate"><span class="pre">markers</span></code> list written by <code class="docutils literal notranslate"><span class="pre">save_scores(...,</span> <span class="pre">markers=[-1,</span> <span class="pre">-2])</span></code> (either value
+alone is fine). Without the declaration a score of <code class="docutils literal notranslate"><span class="pre">-1</span></code> or <code class="docutils literal notranslate"><span class="pre">-2</span></code> is an ordinary
+score and is evaluated like any other. The evaluator used to drop both values
+from every result; no method writes markers, so what it dropped were real
+scores (HUGE-GAD on Reddit, CoLA on Books). A <code class="docutils literal notranslate"><span class="pre">markers</span></code> value other than a list
+of <code class="docutils literal notranslate"><span class="pre">-1</span></code> and <code class="docutils literal notranslate"><span class="pre">-2</span></code> stops the evaluation.</p>
 </section>
 <section id="writing-results-with-resultwriter">
 <h2>Writing Results with ResultWriter<a class="headerlink" href="#writing-results-with-resultwriter" title="Link to this heading"></a></h2>
@@ -510,11 +517,13 @@ method passes to <code class="docutils literal notranslate"><span class="pre">wr
 whatever the result type (a ragged 2D array, with snapshots of different sizes,
 is flattened row by row). Before computing anything it leaves out:</p>
 <ul class="simple">
-<li><p>scores equal to <code class="docutils literal notranslate"><span class="pre">-1</span></code> (unknown) or <code class="docutils literal notranslate"><span class="pre">-2</span></code> (inactive);</p></li>
+<li><p>scores equal to <code class="docutils literal notranslate"><span class="pre">-1</span></code> (unknown) or <code class="docutils literal notranslate"><span class="pre">-2</span></code> (inactive), where the result declares
+that marker in <code class="docutils literal notranslate"><span class="pre">markers</span></code> (see Special Score Values);</p></li>
 <li><p>scores that are not finite (NaN or infinite).</p></li>
 </ul>
 <p>How many samples were left out, and for which reason, is reported under
-<code class="docutils literal notranslate"><span class="pre">metrics.filtering</span></code> in <code class="docutils literal notranslate"><span class="pre">evaluation.json</span></code>; the dashboard shows the total. Metrics
+<code class="docutils literal notranslate"><span class="pre">metrics.filtering</span></code> in <code class="docutils literal notranslate"><span class="pre">evaluation.json</span></code>, with <code class="docutils literal notranslate"><span class="pre">kept_marker_values</span></code> counting
+scores equal to <code class="docutils literal notranslate"><span class="pre">-1</span></code> or <code class="docutils literal notranslate"><span class="pre">-2</span></code> that were scored because nothing declared them; the dashboard shows the total. Metrics
 and plots are computed from the same filtered pairs, so the AUC in a plot legend
 is the one in <code class="docutils literal notranslate"><span class="pre">evaluation.json</span></code>.</p>
 <table class="docutils align-default">
@@ -573,12 +582,12 @@ more.</p>
 <p>The function returns a <code class="docutils literal notranslate"><span class="pre">Dict[str,</span> <span class="pre">float]</span></code>. It receives <code class="docutils literal notranslate"><span class="pre">scores</span></code> and
 <code class="docutils literal notranslate"><span class="pre">ground_truth</span></code> as NumPy arrays holding what <code class="docutils literal notranslate"><span class="pre">results.json</span></code> holds – nested for
 the temporal types, with any <code class="docutils literal notranslate"><span class="pre">-1</span></code>/<code class="docutils literal notranslate"><span class="pre">-2</span></code> sentinels still in – plus keyword
-arguments it may ignore. To measure on the same samples as the built-in metrics,
+arguments it may ignore, among them <code class="docutils literal notranslate"><span class="pre">markers</span></code>, the values the result declares. To measure on the same samples as the built-in metrics,
 filter them the same way:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">graflag_evaluator.preprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">prepare_pairs</span>
 
-<span class="k">def</span><span class="w"> </span><span class="nf">hits_at_100</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
-    <span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">prepare_pairs</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">hits_at_100</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">,</span> <span class="n">markers</span><span class="o">=</span><span class="p">(),</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+    <span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">prepare_pairs</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">ground_truth</span><span class="p">,</span> <span class="n">markers</span><span class="p">)</span>
     <span class="n">top</span> <span class="o">=</span> <span class="n">scores</span><span class="o">.</span><span class="n">argsort</span><span class="p">()[</span><span class="o">-</span><span class="mi">100</span><span class="p">:]</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;hits@100&quot;</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">ground_truth</span><span class="p">[</span><span class="n">top</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">())}</span>
 </pre></div>

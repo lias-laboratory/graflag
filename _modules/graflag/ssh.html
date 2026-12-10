@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>graflag.ssh &mdash; GraFlag 1.3.0 documentation</title>
+  <title>graflag.ssh &mdash; GraFlag 1.4.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=1f29e9d3"></script>
+      <script src="../../_static/documentation_options.js?v=9172181d"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -99,6 +99,8 @@
   <h1>Source code for graflag.ssh</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;SSH operations for GraFlag.&quot;&quot;&quot;</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pwd</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">shlex</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
@@ -149,6 +151,20 @@
 <span class="n">NON_INTERACTIVE_OPTS</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;-o&quot;</span><span class="p">,</span> <span class="s2">&quot;BatchMode=yes&quot;</span><span class="p">,</span> <span class="s2">&quot;-o&quot;</span><span class="p">,</span> <span class="s2">&quot;ConnectTimeout=15&quot;</span><span class="p">]</span>
 
 
+<div class="viewcode-block" id="login_shell">
+<a class="viewcode-back" href="../../api/ssh.html#graflag.ssh.login_shell">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">login_shell</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The shell sshd would hand a command to: this account&#39;s login shell.</span>
+
+<span class="sd">    ssh runs ``command`` as ``&lt;login shell&gt; -c command`` on the manager, so a</span>
+<span class="sd">    local manager runs it the same way rather than through ``/bin/sh``,</span>
+<span class="sd">    which on Ubuntu is dash and would read the same string differently.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">shell</span> <span class="o">=</span> <span class="n">pwd</span><span class="o">.</span><span class="n">getpwuid</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getuid</span><span class="p">())</span><span class="o">.</span><span class="n">pw_shell</span>
+    <span class="k">return</span> <span class="n">shell</span> <span class="k">if</span> <span class="n">shell</span> <span class="ow">and</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isfile</span><span class="p">(</span><span class="n">shell</span><span class="p">)</span> <span class="k">else</span> <span class="s2">&quot;/bin/sh&quot;</span></div>
+
+
+
 <div class="viewcode-block" id="require_rsync">
 <a class="viewcode-back" href="../../api/ssh.html#graflag.ssh.require_rsync">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">require_rsync</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -173,7 +189,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">manager_ip</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ssh_port</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;22&quot;</span><span class="p">,</span> <span class="n">ssh_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
                  <span class="n">batch_mode</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">user</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;root&quot;</span><span class="p">,</span>
-                 <span class="n">proxy_jump</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+                 <span class="n">proxy_jump</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">local</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Initialize SSH manager.</span>
 
 <span class="sd">        Args:</span>
@@ -186,6 +202,10 @@
 <span class="sd">            proxy_jump: A jump host for every connection (``SSH_PROXY_JUMP``,</span>
 <span class="sd">                ssh&#39;s ``-o ProxyJump=``), for a manager that is only</span>
 <span class="sd">                reachable through a bastion.</span>
+<span class="sd">            local: This machine is the manager (``MANAGER_LOCAL``). Commands</span>
+<span class="sd">                run through the local login shell and copies are local</span>
+<span class="sd">                rsyncs; nothing starts ssh, so a client running on the</span>
+<span class="sd">                manager needs no key authorised for itself.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">manager_ip</span> <span class="o">=</span> <span class="n">manager_ip</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">ssh_port</span> <span class="o">=</span> <span class="n">ssh_port</span>
@@ -193,6 +213,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">batch_mode</span> <span class="o">=</span> <span class="n">batch_mode</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">user</span> <span class="o">=</span> <span class="n">user</span> <span class="ow">or</span> <span class="s2">&quot;root&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">proxy_jump</span> <span class="o">=</span> <span class="n">proxy_jump</span> <span class="ow">or</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">local</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">local</span><span class="p">)</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">destination</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -235,8 +256,12 @@
 <span class="sd">        interpolate (see :func:`remote_path`), because the *remote* shell does</span>
 <span class="sd">        parse the string.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">ssh_args</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ssh_args</span><span class="p">()</span> <span class="o">+</span> <span class="p">[</span><span class="n">command</span><span class="p">]</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Executing SSH command: </span><span class="si">{</span><span class="n">command</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
+            <span class="c1"># The same single argv element, to the shell sshd would have used.</span>
+            <span class="n">ssh_args</span> <span class="o">=</span> <span class="p">[</span><span class="n">login_shell</span><span class="p">(),</span> <span class="s2">&quot;-c&quot;</span><span class="p">,</span> <span class="n">command</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">ssh_args</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ssh_args</span><span class="p">()</span> <span class="o">+</span> <span class="p">[</span><span class="n">command</span><span class="p">]</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Executing </span><span class="si">{</span><span class="s1">&#39;local&#39;</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">local</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">&#39;SSH&#39;</span><span class="si">}</span><span class="s2"> command: </span><span class="si">{</span><span class="n">command</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
         <span class="c1"># stdin is /dev/null because ssh forwards whatever it can read from its</span>
         <span class="c1"># own stdin to the remote command, and reads eagerly. Nothing here</span>
@@ -253,7 +278,7 @@
         <span class="c1"># Returned as an ordinary failure, it read as an answer: `graflag list</span>
         <span class="c1"># methods` printed &quot;No methods found&quot; for a manager it never reached,</span>
         <span class="c1"># and path_exists() turned an outage into &quot;Method not found&quot;.</span>
-        <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">returncode</span> <span class="o">==</span> <span class="n">SSH_FAILED</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">returncode</span> <span class="o">==</span> <span class="n">SSH_FAILED</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
             <span class="n">detail</span> <span class="o">=</span> <span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">stderr</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">if</span> <span class="n">capture_output</span> <span class="k">else</span> <span class="s2">&quot;&quot;</span>
             <span class="k">raise</span> <span class="n">ManagerUnreachable</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Cannot reach the manager as </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">destination</span><span class="si">}</span><span class="s2">&quot;</span>
@@ -363,6 +388,32 @@
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_copy_to_remote</span><span class="p">(</span><span class="n">source_paths</span><span class="p">,</span> <span class="n">dest_path</span><span class="p">,</span> <span class="n">recursive</span><span class="p">)</span></div>
 
     
+    <span class="k">def</span><span class="w"> </span><span class="nf">_rsync_transport</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;rsync&#39;s ``-e`` for a remote manager; nothing for a local one.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+        <span class="n">ssh_opts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_option_args</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">:</span>
+            <span class="n">key_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">)</span><span class="o">.</span><span class="n">expanduser</span><span class="p">()</span>
+            <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s1">&#39;.pub&#39;</span><span class="p">):</span>
+                <span class="n">key_path</span> <span class="o">=</span> <span class="n">key_path</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+            <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-i&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)])</span>
+        <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-p&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_port</span><span class="p">])</span>
+        <span class="k">return</span> <span class="p">[</span><span class="s2">&quot;-e&quot;</span><span class="p">,</span> <span class="s2">&quot;ssh &quot;</span> <span class="o">+</span> <span class="n">shlex</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ssh_opts</span><span class="p">)]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_rsync_target</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A path on the manager as rsync names it.</span>
+
+<span class="sd">        Locally that is the path itself. rsync reads a ``host:`` prefix as a</span>
+<span class="sd">        remote shell target, so a local path keeps none -- and a local path</span>
+<span class="sd">        that itself contains a colon before any slash would be read as one,</span>
+<span class="sd">        which ``./`` in front prevents.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">local</span><span class="p">:</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">destination</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="n">head</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;./</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">if</span> <span class="s2">&quot;:&quot;</span> <span class="ow">in</span> <span class="n">head</span> <span class="k">else</span> <span class="n">path</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy_to_remote</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">local_paths</span><span class="p">,</span> <span class="n">remote_dest</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">recursive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Copy files/directories from local to remote via rsync.&quot;&quot;&quot;</span>
         <span class="c1"># Validate all local paths exist</span>
@@ -385,19 +436,7 @@
         <span class="c1"># -r skips directories *silently* and still exits 0, so honouring the</span>
         <span class="c1"># flag would turn a harmless no-op into a copy that quietly does</span>
         <span class="c1"># nothing. The CLI help documents recursion as automatic instead.</span>
-        <span class="n">rsync_parts</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;rsync&quot;</span><span class="p">,</span> <span class="s2">&quot;-avz&quot;</span><span class="p">,</span> <span class="s2">&quot;--progress&quot;</span><span class="p">,</span> <span class="s2">&quot;--force&quot;</span><span class="p">]</span>
-        
-        <span class="c1"># SSH options</span>
-        <span class="n">ssh_opts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_option_args</span><span class="p">()</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">:</span>
-            <span class="n">key_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">)</span><span class="o">.</span><span class="n">expanduser</span><span class="p">()</span>
-            <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s1">&#39;.pub&#39;</span><span class="p">):</span>
-                <span class="n">key_path</span> <span class="o">=</span> <span class="n">key_path</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s1">&#39;&#39;</span><span class="p">)</span>
-            <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-i&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)])</span>
-        
-        <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-p&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_port</span><span class="p">])</span>
-        
-        <span class="n">rsync_parts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-e&quot;</span><span class="p">,</span> <span class="s2">&quot;ssh &quot;</span> <span class="o">+</span> <span class="n">shlex</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ssh_opts</span><span class="p">)])</span>
+        <span class="n">rsync_parts</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;rsync&quot;</span><span class="p">,</span> <span class="s2">&quot;-avz&quot;</span><span class="p">,</span> <span class="s2">&quot;--progress&quot;</span><span class="p">,</span> <span class="s2">&quot;--force&quot;</span><span class="p">]</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rsync_transport</span><span class="p">()</span>
         
         <span class="c1"># Add all source paths. rsync&#39;s trailing slash is load-bearing:</span>
         <span class="c1"># &quot;src/&quot; copies the *contents* of src into dest, &quot;src&quot; copies src</span>
@@ -410,7 +449,7 @@
             <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">local_path_obj</span><span class="p">)</span> <span class="o">+</span> <span class="n">trailing</span><span class="p">)</span>
         
         <span class="c1"># Add destination</span>
-        <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">destination</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">remote_dest</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_rsync_target</span><span class="p">(</span><span class="n">remote_dest</span><span class="p">))</span>
         
         <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Executing rsync command: </span><span class="si">{</span><span class="s1">&#39; &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">rsync_parts</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
         
@@ -433,23 +472,11 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[INFO] Copying </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">remote_paths</span><span class="p">)</span><span class="si">}</span><span class="s2"> item(s) from </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">manager_ip</span><span class="si">}</span><span class="s2"> to </span><span class="si">{</span><span class="n">local_dest</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
         
         <span class="c1"># Build rsync command</span>
-        <span class="n">rsync_parts</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;rsync&quot;</span><span class="p">,</span> <span class="s2">&quot;-avz&quot;</span><span class="p">,</span> <span class="s2">&quot;--progress&quot;</span><span class="p">,</span> <span class="s2">&quot;--force&quot;</span><span class="p">]</span>
-        
-        <span class="c1"># SSH options</span>
-        <span class="n">ssh_opts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_option_args</span><span class="p">()</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">:</span>
-            <span class="n">key_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ssh_key</span><span class="p">)</span><span class="o">.</span><span class="n">expanduser</span><span class="p">()</span>
-            <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s1">&#39;.pub&#39;</span><span class="p">):</span>
-                <span class="n">key_path</span> <span class="o">=</span> <span class="n">key_path</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s1">&#39;&#39;</span><span class="p">)</span>
-            <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-i&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">key_path</span><span class="p">)])</span>
-        
-        <span class="n">ssh_opts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-p&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ssh_port</span><span class="p">])</span>
-        
-        <span class="n">rsync_parts</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="s2">&quot;-e&quot;</span><span class="p">,</span> <span class="s2">&quot;ssh &quot;</span> <span class="o">+</span> <span class="n">shlex</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ssh_opts</span><span class="p">)])</span>
+        <span class="n">rsync_parts</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;rsync&quot;</span><span class="p">,</span> <span class="s2">&quot;-avz&quot;</span><span class="p">,</span> <span class="s2">&quot;--progress&quot;</span><span class="p">,</span> <span class="s2">&quot;--force&quot;</span><span class="p">]</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rsync_transport</span><span class="p">()</span>
         
         <span class="c1"># Add all source paths (remote)</span>
         <span class="k">for</span> <span class="n">remote_path</span> <span class="ow">in</span> <span class="n">remote_paths</span><span class="p">:</span>
-            <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">destination</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">remote_path</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+            <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_rsync_target</span><span class="p">(</span><span class="n">remote_path</span><span class="p">))</span>
         
         <span class="c1"># Add destination (local)</span>
         <span class="n">rsync_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">local_dest_obj</span><span class="p">))</span>

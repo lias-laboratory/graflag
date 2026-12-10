@@ -105,6 +105,13 @@ workers listed in ``hosts.yml`` and starts the image registry. The file holds:
      - (none)
      - Jump host for every connection, as ssh's ``-J``/``ProxyJump`` takes it
        (``user@bastion``, or a ``Host`` alias)
+   * - ``MANAGER_LOCAL``
+     - ``false``
+     - ``true`` when GraFlag runs on the manager itself, for example a
+       campaign driver started there: commands run through the local login
+       shell and Docker's local socket, and no ssh is started, so the manager
+       needs no key authorised for itself. Any value other than true or
+       false is an error
    * - ``SHARED_DIR``
      - ``/shared``
      - The NFS export, mounted at the same path on every node

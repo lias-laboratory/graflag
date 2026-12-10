@@ -47,7 +47,7 @@ run
 
 Run a method on a dataset::
 
-    graflag run -m METHOD -d DATASET [--build [--force-rm]] [--no-gpu]
+    graflag run -m METHOD -d DATASET [--build [--force-rm]] [--no-gpu] [--exclusive]
                 [--params KEY=VALUE ...] [--tag TAG] [--keep-service]
     graflag run --from-config service_config.json [--params KEY=VALUE ...]
 
@@ -64,6 +64,14 @@ until the run ends. Ctrl-C detaches and leaves the run going.
 - ``--no-gpu`` -- schedule without reserving a GPU; a method that declares
   ``_GPU`` gets ``-1``, which means CPU, and the container cannot see the
   node's GPU (``NVIDIA_VISIBLE_DEVICES=void``), which another task may hold
+- ``--exclusive`` -- also reserve one CPU more than half of the largest
+  node, so that no two exclusive runs share a node. Swarm counts only
+  reservations: a run started without it can still land beside an exclusive
+  one, so a campaign that wants every run alone passes it for all of them.
+  With ``--no-gpu`` this keeps a CPU method alone on its node without holding
+  the GPU. It is refused when the smallest active node has too few CPUs to
+  hold one, and recorded in ``service_config.json``; ``--no-exclusive``
+  overrides the recorded choice on a replay
 - ``-p, --params KEY=VALUE ...`` -- override parameters, named without the
   leading underscore their ``.env`` uses
 - ``-t, --tag`` -- image tag (default: ``latest``, or the recorded one with
@@ -72,8 +80,9 @@ until the run ends. Ctrl-C detaches and leaves the run going.
   ``docker service ps``; by default it is removed when the run ends
 - ``--from-config FILE`` -- replay a run from its ``service_config.json``, copied
   from the experiment's directory with ``graflag copy --from-remote``. The
-  method, the dataset, the parameters, the image tag and the GPU choice come
-  from the file; options given on the command line override them
+  method, the dataset, the parameters, the image tag, the GPU choice and
+  ``--exclusive`` come from the file; options given on the command line
+  override them
 
 logs
 ~~~~
